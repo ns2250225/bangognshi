@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>砸了这破班 · 方块办公室发泄模拟器</title>
+<style>
+  :root { --y: #ffc93a; --ink: #14161b; --panel: rgba(16, 18, 24, .78); --line: #3a3f4c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f13; color: #fff; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; touch-action: none;
+    font-family: "Cascadia Mono", Consolas, "Microsoft YaHei", "PingFang SC", "Noto Sans SC", monospace; }
+  /* 整个游戏装在 #app 里：手机竖屏时由 JS 把它旋转 90° 铺满屏幕（强制横屏） */
+  #app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; transform-origin: 0 0; touch-action: none;
+    --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --vw: 100vw; }
+  #app.rot { --sl: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-bottom, 0px); }
+  #game { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  .px { border: 3px solid var(--ink); box-shadow: inset 0 0 0 2px var(--line), 4px 4px 0 rgba(0, 0, 0, .45); background: var(--panel); }
+
+  /* ---------- HUD ---------- */
+  #hud { position: absolute; inset: 0; pointer-events: none; display: none; text-shadow: 2px 2px 0 #000; }
+  #cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; transition: transform .08s; }
+  #cross i { position: absolute; background: #fff; box-shadow: 0 0 0 1px #000; }
+  #cross i:nth-child(1) { left: 10px; top: 0; width: 2px; height: 7px; } #cross i:nth-child(2) { left: 10px; bottom: 0; width: 2px; height: 7px; }
+  #cross i:nth-child(3) { top: 10px; left: 0; height: 2px; width: 7px; } #cross i:nth-child(4) { top: 10px; right: 0; height: 2px; width: 7px; }
+  #cross.hit { transform: scale(1.5) rotate(45deg); } #cross.hit i { background: var(--y); }
+
+  #score { position: absolute; left: 18px; top: 16px; padding: 12px 16px 12px; min-width: 250px; }
+  #score .lbl { font-size: 12px; letter-spacing: 2px; color: #aeb6c6; }
+  #money { font-size: 34px; font-weight: 900; color: var(--y); line-height: 1.15; font-variant-numeric: tabular-nums; transform-origin: left center; display: inline-block; }
+  #money.bump { animation: bump .25s; }
+  @keyframes bump { 30% { transform: scale(1.14); color: #fff; } }
+  #prow { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; font-size: 12px; color: #aeb6c6; }
+  #pct { font-size: 18px; font-weight: 900; color: #fff; }
+  #track { height: 12px; background: #0b0c10; border: 2px solid var(--ink); margin-top: 4px; }
+  #bar { height: 100%; width: 0; background: repeating-linear-gradient(90deg, #ff5a3a 0 8px, #ff7a3a 8px 16px); transition: width .25s; }
+  #count { font-size: 12px; color: #aeb6c6; margin-top: 5px; }
+
+  #combo { position: absolute; left: 18px; top: 176px; font-size: 24px; font-weight: 900; color: #ff6a3a; opacity: 0; transition: opacity .2s; transform-origin: left top; }
+  #combo div { height: 5px; width: 150px; background: #0b0c10; margin-top: 3px; border: 1px solid #000; }
+  #combot { height: 100%; background: #ff6a3a; display: block; }
+
+  #feed { position: absolute; right: 18px; top: 16px; width: 250px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+  #feed div { display: flex; justify-content: space-between; gap: 10px; padding: 5px 9px; background: rgba(16, 18, 24, .66); border-left: 4px solid #ff5a3a; animation: slide .18s; }
+  #feed i { color: var(--y); font-style: normal; font-weight: 700; }
+  @keyframes slide { from { transform: translateX(30px); opacity: 0; } }
+
+  #toast { position: absolute; left: 50%; top: 21%; transform: translate(-50%, 0) scale(.9); padding: 8px 18px; font-size: 18px; font-weight: 700; opacity: 0; transition: opacity .2s, transform .2s;
+    background: rgba(16, 18, 24, .8); border: 3px solid var(--ink); box-shadow: inset 0 0 0 2px var(--line); white-space: nowrap; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  #toast.big { font-size: 26px; color: var(--y); padding: 12px 26px; box-shadow: inset 0 0 0 2px var(--y); }
+
+  #hotbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 5px; padding: 6px; background: rgba(16, 18, 24, .7); border: 3px solid var(--ink); box-shadow: inset 0 0 0 2px var(--line); z-index: 5; }
+  .slot { position: relative; width: 56px; height: 56px; background: #22252d; border: 2px solid #0b0c10; box-shadow: inset 0 0 0 2px #323744; transition: transform .1s; flex: none; }
+  .slot img { width: 100%; height: 100%; image-rendering: pixelated; display: block; filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, .5)); pointer-events: none; }
+  .slot b { position: absolute; left: 4px; top: 1px; font-size: 12px; color: #aeb6c6; }
+  .slot.on { background: #3a3320; box-shadow: inset 0 0 0 3px var(--y); transform: translateY(-7px); }
+  .slot.on b { color: var(--y); }
+  #wname { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); font-size: 20px; font-weight: 900; text-align: center; opacity: 0; transition: opacity .3s; white-space: nowrap; }
+  #wname.show { opacity: 1; } #wname small { display: block; font-size: 13px; font-weight: 400; color: #cfd5e2; margin-top: 2px; }
+  #held { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); padding: 5px 12px; background: rgba(16, 18, 24, .75); border: 2px solid var(--y); font-size: 14px; display: none; white-space: nowrap; }
+  #slow { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); color: #7fd8ff; font-size: 14px; letter-spacing: 4px; display: none; white-space: nowrap; }
+
+  #help { position: absolute; left: 18px; bottom: 16px; padding: 10px 12px; font-size: 12px; line-height: 1.75; color: #d6dbe6; }
+  #help.hide .rows { display: none; }
+  #help kbd { display: inline-block; min-width: 20px; padding: 0 5px; margin-right: 2px; text-align: center; background: #2b2f3a; border: 1px solid #000; box-shadow: inset 0 -2px 0 #171920; color: #fff; font-family: inherit; font-size: 11px; text-shadow: none; }
+  #help .t { color: #8e97a8; font-size: 11px; }
+  #fps { position: absolute; right: 18px; bottom: 16px; font-size: 11px; color: #9aa3b4; }
+
+  /* ---------- 触屏控件（仅移动端显示） ---------- */
+  #touch { display: none; }
+  #tzL, #tzR { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
+  #tzL { left: 0; width: 42%; } #tzR { right: 0; width: 58%; }
+  #stick { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .4); background: rgba(16, 18, 24, .28); pointer-events: none; z-index: 4; }
+  #stick.idle { left: calc(98px + var(--sl)); top: auto; bottom: 36px; opacity: .5; }
+  #stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255, 201, 58, .8); border: 3px solid var(--ink); }
+  .tb { position: absolute; z-index: 6; pointer-events: auto; touch-action: none; border-radius: 50%; border: 3px solid var(--ink); background: rgba(16, 18, 24, .55); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .28);
+    color: #fff; font: inherit; font-weight: 900; padding: 0; text-shadow: 2px 2px 0 #000; outline: none; }
+  .tb.act { background: rgba(255, 201, 58, .85); color: var(--ink); text-shadow: none; transform: scale(.93); }
+  #bFire { right: calc(20px + var(--sr)); bottom: 62px; width: 86px; height: 86px; font-size: 28px; background: rgba(209, 59, 48, .62); }
+  #bJump { right: calc(118px + var(--sr)); bottom: 56px; width: 56px; height: 56px; font-size: 18px; }
+  #bKick { right: calc(114px + var(--sr)); bottom: 124px; width: 50px; height: 50px; font-size: 16px; }
+  #bGrab { right: calc(46px + var(--sr)); bottom: 160px; width: 50px; height: 50px; font-size: 16px; }
+  #tTop { position: absolute; top: 8px; right: calc(10px + var(--sr)); display: flex; gap: 6px; z-index: 6; }
+  #tTop .tb { position: static; border-radius: 4px; height: 30px; padding: 0 9px; font-size: 12px; font-weight: 700; }
+
+  /* ---------- 开始 / 暂停 ---------- */
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; z-index: 10;
+    background: radial-gradient(ellipse at center, rgba(10, 12, 16, .35) 0%, rgba(10, 12, 16, .82) 75%); padding: 20px; }
+  h1 { margin: 0; font-size: clamp(44px, 9vw, 104px); font-weight: 900; letter-spacing: 6px; color: var(--y); line-height: 1.05;
+    text-shadow: 4px 4px 0 #b3371f, 8px 8px 0 #14161b; transform: rotate(-2deg); }
+  #title2 { margin: 18px 0 26px; font-size: clamp(14px, 2vw, 19px); color: #e6eaf2; letter-spacing: 3px; text-shadow: 2px 2px 0 #000; }
+  #btns { display: flex; gap: 16px; align-items: center; justify-content: center; }
+  #startBtn { pointer-events: auto; cursor: pointer; font: inherit; font-size: 24px; font-weight: 900; color: #14161b; background: var(--y); padding: 14px 46px;
+    border: 4px solid #14161b; box-shadow: inset -4px -4px 0 #c4901a, inset 4px 4px 0 #ffe9a0, 6px 6px 0 rgba(0, 0, 0, .5); letter-spacing: 4px; }
+  #startBtn:hover { background: #ffd95e; transform: translate(-1px, -1px); } #startBtn:active { transform: translate(3px, 3px); box-shadow: inset 4px 4px 0 #c4901a; }
+  #resetBtn { display: none; cursor: pointer; font: inherit; font-size: 15px; font-weight: 700; color: #fff; background: #2b2f3a; padding: 10px 18px; border: 3px solid #14161b; box-shadow: inset 0 0 0 2px #4a5060, 4px 4px 0 rgba(0, 0, 0, .5); }
+  #resetBtn:active { transform: translate(2px, 2px); }
+  #keys { margin-top: 28px; display: grid; grid-template-columns: repeat(2, auto); gap: 6px 34px; text-align: left; font-size: 14px; color: #dfe4ee; padding: 16px 22px; }
+  #keys kbd { display: inline-block; min-width: 24px; padding: 1px 6px; margin-right: 3px; text-align: center; background: #2b2f3a; border: 1px solid #000; box-shadow: inset 0 -2px 0 #171920; font-family: inherit; font-size: 12px; }
+  #keys span { color: #9aa3b4; margin-left: 6px; }
+  #mkeys { display: none; margin-top: 14px; padding: 8px 16px; font-size: 12px; line-height: 1.9; color: #dfe4ee; text-align: left; }
+  #mkeys b { color: var(--y); }
+  #rotHint { display: none; margin-top: 8px; font-size: 12px; color: var(--y); }
+  #tip { margin-top: 16px; font-size: 12px; color: #9aa3b4; letter-spacing: 1px; }
+  @media (max-width: 760px) { #feed, #help { display: none; } .slot { width: 40px; height: 40px; } #keys { grid-template-columns: auto; } }
+
+  /* ---------- 移动端横屏布局 ---------- */
+  body.mobile #touch { display: block; }
+  body.mobile #help, body.mobile #fps, body.mobile #keys, body.mobile #tip, body.mobile #count, body.mobile #score .lbl, body.mobile .slot b { display: none; }
+  body.mobile #mkeys { display: block; }
+  body.mobile #app.rot #rotHint { display: block; }
+  body.mobile #overlay { padding: 10px; }
+  body.mobile h1 { font-size: 46px; letter-spacing: 3px; text-shadow: 3px 3px 0 #b3371f, 5px 5px 0 #14161b; }
+  body.mobile #title2 { margin: 10px 0 14px; font-size: 13px; }
+  body.mobile #startBtn { font-size: 20px; padding: 10px 36px; }
+  body.mobile #resetBtn { font-size: 13px; padding: 8px 14px; }
+  body.mobile #score { left: calc(10px + var(--sl)); top: 8px; padding: 6px 10px; min-width: 150px; box-shadow: inset 0 0 0 2px var(--line); }
+  body.mobile #money { font-size: 20px; }
+  body.mobile #prow { margin-top: 2px; font-size: 10px; } body.mobile #pct { font-size: 13px; }
+  body.mobile #track { height: 8px; margin-top: 2px; }
+  body.mobile #combo { left: calc(12px + var(--sl)); top: 86px; font-size: 16px; } body.mobile #combo div { width: 100px; }
+  body.mobile #feed { display: flex; right: calc(10px + var(--sr)); top: 46px; width: 168px; font-size: 11px; gap: 3px; }
+  body.mobile #feed div { padding: 3px 6px; border-left-width: 3px; }
+  body.mobile #toast { top: 15%; font-size: 14px; padding: 6px 12px; white-space: normal; max-width: 70%; text-align: center; }
+  body.mobile #toast.big { font-size: 17px; padding: 8px 16px; }
+  body.mobile #slow { top: 44px; font-size: 12px; }
+  body.mobile #hotbar { bottom: 6px; gap: 3px; padding: 4px; --ss: clamp(26px, calc((var(--vw) - 300px) / 12 - 3px), 42px); }
+  body.mobile .slot { width: var(--ss); height: var(--ss); pointer-events: auto; touch-action: none; }
+  body.mobile .slot.on { transform: translateY(-5px); }
+  body.mobile #wname { bottom: 62px; font-size: 15px; } body.mobile #wname small { font-size: 11px; }
+  body.mobile #held { bottom: 104px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div id="cross"><i></i><i></i><i></i><i></i></div>
+    <div id="score" class="px">
+      <div class="lbl">造成损失</div>
+      <div id="money">¥0</div>
+      <div id="prow"><span>办公室破坏度</span><span id="pct">0%</span></div>
+      <div id="track"><div id="bar"></div></div>
+      <div id="count">0 / 0 件</div>
+    </div>
+    <div id="combo">连击 ×0<div><span id="combot"></span></div></div>
+    <div id="feed"></div>
+    <div id="slow">◆ 子弹时间 ◆</div>
+    <div id="toast"></div>
+    <div id="held"></div>
+    <div id="wname"></div>
+
+    <!-- 触屏：左半屏摇杆，右半屏转视角，右下动作键 -->
+    <div id="touch">
+      <div id="tzL"></div><div id="tzR"></div>
+      <div id="stick" class="idle"><i></i></div>
+      <button class="tb" id="bFire">砸</button>
+      <button class="tb" id="bJump">跳</button>
+      <button class="tb" id="bKick">踢</button>
+      <button class="tb" id="bGrab">举</button>
+      <div id="tTop">
+        <button class="tb" id="bSlow">慢动作</button>
+        <button class="tb" id="bView">视角</button>
+        <button class="tb" id="bPause">暂停</button>
+      </div>
+    </div>
+
+    <div id="hotbar"></div>
+    <div id="help" class="px">
+      <div class="t"><kbd>H</kbd>操作提示</div>
+      <div class="rows">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>移动　<kbd>Shift</kbd>冲刺　<kbd>空格</kbd>跳</div>
+        <div><kbd>左键</kbd>攻击　<kbd>滚轮</kbd>/<kbd>1</kbd>~<kbd>=</kbd>换武器</div>
+        <div><kbd>E</kbd>/<kbd>右键</kbd>举起物品　<kbd>F</kbd>飞踢</div>
+        <div><kbd>V</kbd>视角　<kbd>T</kbd>子弹时间　<kbd>R</kbd>重置</div>
+      </div>
+    </div>
+    <div id="fps"></div>
+  </div>
+
+  <div id="overlay">
+    <h1>砸了这破班</h1>
+    <div id="title2">方块办公室 · 发泄模拟器</div>
+    <div id="btns">
+      <button id="startBtn">开砸！</button>
+      <button id="resetBtn">重置办公室</button>
+    </div>
+    <div id="keys" class="px">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>移动</span></div>
+      <div><kbd>鼠标左键</kbd><span>攻击 / 投掷</span></div>
+      <div><kbd>Shift</kbd><span>冲刺</span>　<kbd>空格</kbd><span>跳跃</span></div>
+      <div><kbd>滚轮</kbd> <kbd>1</kbd>~<kbd>0</kbd> <kbd>-</kbd> <kbd>=</kbd><span>切换 12 种武器</span></div>
+      <div><kbd>E</kbd> / <kbd>右键</kbd><span>举起物品，再按左键扔出去</span></div>
+      <div><kbd>F</kbd><span>飞踢</span>　<kbd>V</kbd><span>切换第一/第三人称</span></div>
+      <div><kbd>T</kbd><span>子弹时间（慢动作）</span></div>
+      <div><kbd>R</kbd><span>重置办公室</span>　<kbd>Esc</kbd><span>暂停</span></div>
+    </div>
+    <div id="mkeys" class="px">
+      <div><b>左半屏</b> 拖动摇杆移动，推到底冲刺　　<b>右半屏</b> 滑动转视角</div>
+      <div><b>砸</b> 攻击（按住可边打边转）　<b>举</b> 举起/放下物品，举着时点「砸」扔出去</div>
+      <div><b>底部武器栏</b> 点选 12 种武器　　<b>跳 / 踢</b> 跳跃与飞踢</div>
+    </div>
+    <div id="rotHint">↻ 已自动转为横屏，请把手机横过来玩</div>
+    <div id="tip">所有物品都能砸：显示器、服务器、售货机、老板的保险箱……玻璃窗碎了还能把东西扔出楼。</div>
+  </div>
+</div>
+
+<script src="js/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/models1.js"></script>
+<script src="js/models2.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/world.js"></script>
+<script src="js/weapons.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
